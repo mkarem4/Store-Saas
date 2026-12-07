@@ -2,12 +2,15 @@
 
 use App\Enums\BusinessStatus;
 use App\Enums\UserRole;
+use App\Filament\Admin\Resources\Businesses\Pages\ListBusinesses;
 use App\Models\Business;
 use App\Models\BusinessType;
 use App\Models\User;
 use Database\Seeders\BusinessTypeSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Hash;
+use Livewire\Livewire;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -51,11 +54,19 @@ it('provisions a tenant and an owner who can sign in after activation', function
         ->and(Hash::check($data['password'], $owner->password))->toBeTrue()
         ->and($owner->canAccessPanel(Filament::getPanel('business')))->toBeFalse();
 
-    $business->update(['status' => BusinessStatus::Active]);
-    expect($owner->fresh()->canAccessPanel(Filament::getPanel('business')))->toBeTrue();
-
     $this->post(route('business.registration'), $data)->assertSessionHasErrors('email');
     $this->assertDatabaseCount('businesses', 1);
+
+    $admin = User::factory()->create(['business_id' => null, 'role' => UserRole::Owner, 'is_active' => true]);
+    $this->actingAs($admin);
+    Filament::setCurrentPanel('admin');
+
+    Livewire::test(ListBusinesses::class)
+        ->callAction(TestAction::make('activate')->table($business))
+        ->assertHasNoFormErrors();
+
+    expect($business->fresh()->status)->toBe(BusinessStatus::Active)
+        ->and($owner->fresh()->canAccessPanel(Filament::getPanel('business')))->toBeTrue();
 });
 
 it('rejects inactive types and mismatched passwords without creating a tenant', function (): void {
